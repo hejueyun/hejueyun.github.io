@@ -44,7 +44,7 @@ function add(name, command, before) {
   config.hooks = config.hooks.filter((hook) => hook.id !== name);
   config.hooks.push({
     id: name,
-    ...(before ? { event: "tool_call", tools: ["bash"] } : { event: "agent_before_settle" }),
+    ...(before ? { event: "tool_call", tools: ["bash", "bg_run"] } : { event: "agent_before_settle" }),
     command: "${node}",
     args: ["${agentDir}/pi-check.mjs", "run", command, ...(before ? ["--before", before] : [])],
     timeoutMs: 120_000,
