@@ -107,6 +107,27 @@ function requestStart(transcript) {
   return start;
 }
 
+// A background subagent (@tintinweb/pi-subagents) that has not reported back: its last record says so, unless a notice about it came later.
+function subagentRunning(transcript) {
+  const running = new Set();
+  for (const line of readFileSync(transcript, "utf8").split("\n")) {
+    if (!line.includes("subagent")) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (entry.type === "custom" && entry.customType === "subagents:record") {
+      if (entry.data?.background && ["queued", "running"].includes(entry.data.status)) running.add(entry.data.id);
+      else running.delete(entry.data?.id);
+    } else if (entry.type === "custom_message" && entry.customType === "subagent-notification") {
+      for (const id of running) if (JSON.stringify(entry.content).includes(id)) running.delete(id);
+    }
+  }
+  return running.size > 0;
+}
+
 function changedSince(root, time) {
   const deadline = Date.now() + SCAN_LIMIT_MS;
   const folders = [root];
@@ -135,8 +156,11 @@ async function run(command, before) {
   const payload = JSON.parse(input || "{}");
   const cwd = payload.cwd ?? process.cwd();
   if (before) {
-    if (!new RegExp(before).test(payload.tool_input?.command ?? "")) return;
+    // rtk has put "rtk " in front of commands by now: "^git commit" has to match "rtk git commit" too.
+    const line = payload.tool_input?.command ?? "";
+    if (![line, line.replace(/(^|[\s;&|(])rtk\s+(?:proxy\s+)?(?=[^\s-])/g, "$1")].some((text) => new RegExp(before).test(text))) return;
   } else if (payload.transcript_path && existsSync(payload.transcript_path)) {
+    if (subagentRunning(payload.transcript_path)) return; // half-done work; it runs this check itself, and its end wakes the main chat
     const start = requestStart(payload.transcript_path);
     if (start && !changedSince(cwd, start)) return;
   }
